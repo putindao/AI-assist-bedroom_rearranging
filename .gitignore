@@ -1,0 +1,21 @@
+# 1. Bỏ qua file chứa API key và cấu hình nhạy cảm (CỰC KỲ QUAN TRỌNG)
+.env
+.env.local
+*.env
+
+# 2. Bỏ qua cache của Python
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+
+# 3. Bỏ qua môi trường ảo (nếu có tạo venv)
+venv/
+.venv/
+env/
+
+# 4. Bỏ qua file rác của hệ điều hành và IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
