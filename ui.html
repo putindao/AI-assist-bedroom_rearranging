@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Smart Bedroom Assistant - UI Mockup</title>
+    <style>
+        :root {
+            --primary: #1e40af;
+            --primary-light: #3b82f6;
+            --accent: #10b981;
+            --bg: #f8fafc;
+            --card: #ffffff;
+            --text-main: #0f172a;
+            --text-muted: #64748b;
+            --border: #e2e8f0;
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+        body { background: var(--bg); color: var(--text-main); padding: 24px; }
+        
+        .navbar { display: flex; justify-content: space-between; align-items: center; background: var(--card); padding: 16px 28px; border-radius: 12px; border: 1px solid var(--border); margin-bottom: 24px; box-shadow: 0 1px 3px rgba(0,0,0,0.05); }
+        .logo { font-size: 20px; font-weight: 700; color: var(--primary); display: flex; align-items: center; gap: 8px; }
+        .badge { background: #dbeafe; color: var(--primary); padding: 4px 10px; border-radius: 20px; font-size: 12px; font-weight: 600; }
+
+        .grid-layout { display: grid; grid-template-columns: 340px 1fr; gap: 24px; }
+        .card { background: var(--card); border-radius: 12px; border: 1px solid var(--border); padding: 20px; box-shadow: 0 1px 3px rgba(0,0,0,0.05); }
+        h3 { font-size: 16px; font-weight: 600; margin-bottom: 14px; color: var(--text-main); display: flex; align-items: center; gap: 8px; }
+
+        /* Left Panel */
+        .upload-zone { border: 2px dashed #93c5fd; background: #eff6ff; border-radius: 8px; padding: 24px 16px; text-align: center; cursor: pointer; margin-bottom: 16px; }
+        .upload-icon { font-size: 32px; color: var(--primary-light); margin-bottom: 6px; }
+        .form-group { margin-bottom: 14px; }
+        label { display: block; font-size: 13px; font-weight: 500; color: var(--text-muted); margin-bottom: 6px; }
+        input, select { width: 100%; padding: 9px 12px; border: 1px solid var(--border); border-radius: 6px; font-size: 14px; outline: none; }
+        .btn-primary { width: 100%; background: var(--primary); color: white; padding: 12px; border: none; border-radius: 6px; font-size: 15px; font-weight: 600; cursor: pointer; display: flex; justify-content: center; align-items: center; gap: 8px; }
+        .btn-primary:hover { background: #1d4ed8; }
+
+        /* Right Panel: Visualization */
+        .layout-comparison { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 20px; }
+        .room-canvas-box { border: 1px solid var(--border); border-radius: 8px; padding: 14px; background: #fafafa; }
+        .canvas-title { font-size: 14px; font-weight: 600; margin-bottom: 10px; display: flex; justify-content: space-between; }
+        .canvas-area { width: 100%; height: 260px; background: white; border: 2px solid #334155; position: relative; border-radius: 4px; overflow: hidden; }
+
+        /* Furniture Items Mockup on Canvas */
+        .door { position: absolute; bottom: 0; left: 15px; width: 60px; height: 8px; background: #f59e0b; border-radius: 2px; }
+        .window { position: absolute; top: 70px; right: 0; width: 8px; height: 70px; background: #06b6d4; }
+        
+        .item-bed { position: absolute; background: #c7d2fe; border: 2px solid #4f46e5; border-radius: 4px; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 600; color: #312e81; }
+        .item-wardrobe { position: absolute; background: #fde68a; border: 2px solid #d97706; border-radius: 4px; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 600; color: #78350f; }
+        .item-desk { position: absolute; background: #a7f3d0; border: 2px solid #059669; border-radius: 4px; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 600; color: #064e3b; }
+        .walkway-clear { position: absolute; background: rgba(16, 185, 129, 0.1); border: 1px dashed var(--accent); border-radius: 4px; }
+
+        /* Steps & AI Box */
+        .bottom-panels { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+        .step-item { display: flex; gap: 10px; margin-bottom: 10px; font-size: 13px; line-height: 1.4; }
+        .step-num { width: 22px; height: 22px; border-radius: 50%; background: #e0e7ff; color: var(--primary); display: flex; align-items: center; justify-content: center; font-weight: 700; flex-shrink: 0; }
+        .ai-box { background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 8px; padding: 14px; font-size: 13px; line-height: 1.5; color: #14532d; }
+        .missing-pill { display: inline-block; background: #fef2f2; color: #991b1b; border: 1px solid #fecaca; padding: 3px 8px; border-radius: 12px; font-size: 12px; margin: 4px 4px 0 0; }
+    </style>
+</head>
+<body>
+
+    <!-- Header Navbar -->
+    <div class="navbar">
+        <div class="logo">
+            🏠 Smart Bedroom Assistant
+            <span class="badge">CSC10014 – HCMUS</span>
+        </div>
+        <div style="font-size: 13px; color: var(--text-muted);">
+            Engine: <b>Qwen 2.5 (27B)</b> + <b>2D Spatial CSP</b>
+        </div>
+    </div>
+
+    <!-- Main Grid -->
+    <div class="grid-layout">
+        
+        <!-- Left: Input Controls -->
+        <div class="card">
+            <h3>📷 1. Tải Ảnh Hiện Trạng</h3>
+            <div class="upload-zone">
+                <div class="upload-icon">📁</div>
+                <div style="font-size: 13px; font-weight: 600; color: var(--primary);">Kéo thả ảnh phòng ngủ tại đây</div>
+                <div style="font-size: 11px; color: var(--text-muted); margin-top: 4px;">Hỗ trợ ảnh toàn cảnh JPG, PNG (tối đa 15MB)</div>
+            </div>
+
+            <h3 style="margin-top: 18px;">📐 2. Kích Thước Phòng (m)</h3>
+            <div style="display: flex; gap: 10px;">
+                <div class="form-group" style="flex: 1;">
+                    <label>Chiều Rộng (X)</label>
+                    <input type="text" value="3.5 m">
+                </div>
+                <div class="form-group" style="flex: 1;">
+                    <label>Chiều Dài (Y)</label>
+                    <input type="text" value="4.0 m">
+                </div>
+            </div>
+
+            <div class="form-group">
+                <label>Ưu Tiên Bố Trí</label>
+                <select>
+                    <option>Ưu tiên góc học tập đón ánh sáng tự nhiên</option>
+                    <option>Tối đa hóa diện tích sàn trống tập thể dục</option>
+                    <option>Ưu tiên giường ngủ yên tĩnh, tránh gió lùa</option>
+                </select>
+            </div>
+
+            <button class="btn-primary" style="margin-top: 12px;">
+                ✨ Bắt Đầu Tối Ưu Bố Cục
+            </button>
+        </div>
+
+        <!-- Right: Visualization & AI Consultant -->
+        <div class="card">
+            <h3>📊 3. Bản Đồ Mặt Bằng 2D (Top-Down Spatial Layout)</h3>
+            
+            <div class="layout-comparison">
+                <!-- Before Canvas -->
+                <div class="room-canvas-box">
+                    <div class="canvas-title">
+                        <span>Trạng Thái Ban Đầu (Lộn Xộn)</span>
+                        <span style="color: #ef4444; font-size: 12px;">⚠️ Va chạm lối đi</span>
+                    </div>
+                    <div class="canvas-area">
+                        <div class="door" title="Cửa chính"></div>
+                        <div class="window" title="Cửa sổ"></div>
+                        <!-- Items Before (Chắn giữa nhà) -->
+                        <div class="item-bed" style="width: 120px; height: 140px; top: 60px; left: 80px;">Giường (Chắn lối)</div>
+                        <div class="item-wardrobe" style="width: 50px; height: 100px; top: 130px; left: 15px;">Tủ áo</div>
+                        <div class="item-desk" style="width: 50px; height: 90px; top: 30px; right: 25px;">Bàn học</div>
+                    </div>
+                </div>
+
+                <!-- After Canvas -->
+                <div class="room-canvas-box" style="border-color: #86efac; background: #f0fdf4;">
+                    <div class="canvas-title">
+                        <span style="color: #15803d;">Phương Án Tối Ưu (Thuật toán 2D)</span>
+                        <span style="color: #15803d; font-size: 12px;">✅ 0% Va Chạm | +2.52 m² Sàn</span>
+                    </div>
+                    <div class="canvas-area">
+                        <div class="door"></div>
+                        <div class="window"></div>
+                        <!-- Walkway Buffer -->
+                        <div class="walkway-clear" style="width: 80px; height: 260px; left: 15px; top: 0;"></div>
+                        <!-- Items After (Áp góc tường khoa học) -->
+                        <div class="item-bed" style="width: 120px; height: 140px; bottom: 0; right: 0;">Giường (Góc yên tĩnh)</div>
+                        <div class="item-wardrobe" style="width: 50px; height: 100px; top: 0; left: 0;">Tủ áp tường</div>
+                        <div class="item-desk" style="width: 50px; height: 90px; top: 60px; right: 8px;">Bàn đón sáng</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Bottom: Action Plan & AI Advice -->
+            <div class="bottom-panels">
+                <div>
+                    <h3>📋 Lộ Trình Di Dời Từng Bước</h3>
+                    <div class="step-item">
+                        <div class="step-num">1</div>
+                        <div><b>Dời Tủ áo:</b> Áp sát vào góc tường Tây Bắc (giải phóng hành lang cửa phòng).</div>
+                    </div>
+                    <div class="step-item">
+                        <div class="step-num">2</div>
+                        <div><b>Dời Bàn học:</b> Kê sát cạnh cửa sổ Đông để đón tối đa ánh sáng tự nhiên.</div>
+                    </div>
+                    <div class="step-item">
+                        <div class="step-num">3</div>
+                        <div><b>Xoay Giường ngủ:</b> Đặt tựa góc Đông Nam, tránh luồng gió lùa trực diện cửa chính.</div>
+                    </div>
+                </div>
+
+                <div>
+                    <h3>🤖 Đánh Giá Công Thái Học (Qwen 27B)</h3>
+                    <div class="ai-box">
+                        • <b>Lối đi thông thoáng:</b> Đã giải phóng thêm <b>2.52 m²</b> diện tích sàn giữa phòng.<br>
+                        • <b>Công thái học:</b> Bàn học nhận sáng tự nhiên giúp tránh mỏi mắt; giường ngủ tựa tường an tâm.<br>
+                        • <b>Vật dụng còn thiếu đề xuất:</b><br>
+                        <span class="missing-pill">💡 Đèn bàn chống cận</span>
+                        <span class="missing-pill">🪟 Rèm cản nhiệt</span>
+                        <span class="missing-pill">🗑️ Sọt rác mini</span>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+
+    </div>
+
+</body>
+</html>
