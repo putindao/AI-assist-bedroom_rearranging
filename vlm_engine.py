@@ -9,6 +9,7 @@ import json
 from openai import OpenAI
 from config import Config
 from validator import clean_and_snap_items, evaluate_layout_rules
+import re
 
 
 def _get_client():
@@ -24,7 +25,10 @@ def _extract_json(raw_text):
     end_idx = raw_text.rfind("}") + 1
     if start_idx == -1 or end_idx <= 0:
         raise ValueError("AI không trả về đúng định dạng JSON.")
-    return json.loads(raw_text[start_idx:end_idx])
+    json_str = raw_text[start_idx:end_idx]
+    # Tự động xóa dấu phẩy thừa trước dấu } hoặc ]
+    json_str = re.sub(r",\s*([}\]])", r"\1", json_str)
+    return json.loads(json_str)
 
 
 def extract_room_from_images(images_data, room_w, room_l):
