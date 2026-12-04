@@ -1,0 +1,171 @@
+"""
+Module: app.py (Phụ trách: Thành viên D)
+Chức năng: Giao diện Streamlit hoàn chỉnh với:
+- Tải 1-4 ảnh đa góc chụp + gắn nhãn góc nhìn.
+- Chỉnh sửa trực tiếp trên bản đồ 2D (Thêm hộp chữ nhật mới, Sửa/Xóa bằng st.data_editor).
+- Sinh và hiển thị 3 Options bố cục bằng st.tabs + Bảng Metrics định lượng.
+"""
+
+import base64
+import pandas as pd
+import streamlit as st
+from validator import clean_and_snap_items, evaluate_layout_rules
+from visualizer import draw_2d_room, FURNITURE_COLORS
+from vlm_engine import extract_room_from_images, optimize_option_with_loop
+
+st.set_page_config(page_title="Smart Bedroom Assistant Final", page_icon="🏠", layout="wide")
+st.title("🏠 Smart Bedroom Assistant – Bản Final")
+st.caption("CSC10014 – Tư duy Tính toán | Multi-view VLM + Rule-based Loop + Interactive 2D")
+
+# Khởi tạo session_state để giữ dữ liệu khi người dùng chỉnh sửa trên 2D
+if "current_items" not in st.session_state:
+    st.session_state["current_items"] = []
+if "missing_essentials" not in st.session_state:
+    st.session_state["missing_essentials"] = []
+if "options_results" not in st.session_state:
+    st.session_state["options_results"] = []
+
+# --- SIDEBAR: NHẬP ĐẦU VÀO ĐA GÓC ẢNH & KÍCH THƯỚC ---
+with st.sidebar:
+    st.header("📷 1. Đầu Vào Đa Góc Chụp")
+    uploaded_files = st.file_uploader(
+        "Tải lên 1–4 ảnh các góc khác nhau của phòng",
+        type=["jpg", "jpeg", "png"],
+        accept_multiple_files=True
+    )
+
+    angle_labels = []
+    if uploaded_files:
+        angle_choices = ["Góc cửa chính nhìn vào", "Góc đối diện nhìn ra cửa", "Góc cửa sổ", "Góc khác"]
+        for idx, f in enumerate(uploaded_files):
+            st.image(f, width=220)
+            lbl = st.selectbox(f"Góc chụp Ảnh {idx+1}", angle_choices, key=f"angle_{idx}")
+            angle_labels.append(lbl)
+
+    st.markdown("---")
+    st.header("📐 2. Kích Thước Phòng (m)")
+    room_w = st.number_input("Chiều rộng (X)", 2.0, 10.0, 3.5, 0.5)
+    room_l = st.number_input("Chiều dài (Y)", 2.0, 10.0, 5.0, 0.5)
+
+    if uploaded_files and st.button("🔍 Bước 1: Quét Ảnh & Dựng Hiện Trạng 2D", type="primary", use_container_width=True):
+        with st.spinner("VLM đang hợp nhất không gian từ các góc ảnh..."):
+            try:
+                imgs_payload = [
+                    {"b64": base64.b64encode(f.getvalue()).decode("utf-8"), "label": lbl}
+                    for f, lbl in zip(uploaded_files, angle_labels)
+                ]
+                res = extract_room_from_images(imgs_payload, room_w, room_l)
+                st.session_state["current_items"] = res["current_items"]
+                st.session_state["missing_essentials"] = res["missing_essentials"]
+                st.session_state["options_results"] = []  # Reset kết quả cũ
+                st.success(f"Đã nhận diện {len(res['current_items'])} đối tượng trong phòng!")
+            except Exception as e:
+                st.error(f"Lỗi trích xuất: {e}")
+
+# --- MÀN HÌNH CHÍNH ---
+if not st.session_state["current_items"]:
+    st.info("👈 Hãy tải 1–4 ảnh chụp các góc phòng ở thanh bên trái và bấm **Quét Ảnh & Dựng Hiện Trạng 2D**.")
+else:
+    st.subheader("🛠️ Bước 2: Kiểm Tra & Chỉnh Sửa Bản Đồ Hiện Trạng 2D")
+    col_map_now, col_edit = st.columns([1, 1.2])
+
+    with col_edit:
+        st.markdown("**Chỉnh sửa trực tiếp danh sách đồ vật** *(Sửa số, xóa dòng hoặc thêm món mới)*:")
+        df_items = pd.DataFrame(st.session_state["current_items"])
+        edited_df = st.data_editor(
+            df_items,
+            num_rows="dynamic",
+            use_container_width=True,
+            column_config={
+                "category": st.column_config.SelectboxColumn("Loại", options=list(FURNITURE_COLORS.keys())),
+                "placement": st.column_config.SelectboxColumn("Vị trí", options=["left", "right", "back", "front", "floating"]),
+                "x": st.column_config.NumberColumn("X (m)", min_value=0.0, max_value=room_w, step=0.1),
+                "y": st.column_config.NumberColumn("Y (m)", min_value=0.0, max_value=room_l, step=0.1),
+                "w": st.column_config.NumberColumn("Rộng w (m)", min_value=0.2, max_value=room_w, step=0.1),
+                "h": st.column_config.NumberColumn("Dài h (m)", min_value=0.2, max_value=room_l, step=0.1),
+            }
+        )
+        if st.button("🔄 Cập Nhật Thay Đổi Lên Bản Đồ 2D"):
+            updated_list = edited_df.dropna(subset=["name"]).to_dict("records")
+            st.session_state["current_items"] = clean_and_snap_items(updated_list, room_w, room_l)
+            st.rerun()
+
+        # Form thêm nhanh hộp chữ nhật mới
+        with st.expander("➕ Thêm nhanh đồ vật mới (Hình hộp chữ nhật)"):
+            f_c1, f_c2 = st.columns(2)
+            new_name = f_c1.text_input("Tên đồ vật", "Tab đầu giường")
+            new_cat = f_c2.selectbox("Loại đồ", list(FURNITURE_COLORS.keys()), index=4)
+            new_w = f_c1.number_input("Chiều rộng w (m)", 0.2, 3.0, 0.5, 0.1)
+            new_h = f_c2.number_input("Chiều dài h (m)", 0.2, 3.0, 0.5, 0.1)
+            new_x = f_c1.number_input("Tọa độ X (m)", 0.0, room_w, 0.0, 0.1)
+            new_y = f_c2.number_input("Tọa độ Y (m)", 0.0, room_l, 1.0, 0.1)
+            new_place = st.selectbox("Neo tường?", ["floating", "left", "right", "back", "front"])
+
+            if st.button("Thêm vào phòng"):
+                new_obj = {"name": new_name, "category": new_cat, "placement": new_place,
+                           "x": new_x, "y": new_y, "w": new_w, "h": new_h}
+                st.session_state["current_items"].append(new_obj)
+                st.session_state["current_items"] = clean_and_snap_items(st.session_state["current_items"], room_w, room_l)
+                st.rerun()
+
+    with col_map_now:
+        _, err_now, met_now = evaluate_layout_rules(st.session_state["current_items"], room_w, room_l)
+        fig_now = draw_2d_room(room_w, room_l, st.session_state["current_items"], "MẶT BẰNG HIỆN TẠI",
+                               f"Overlap: {met_now['overlap_ratio_percent']}% | Lối đi: {met_now['walkway_ratio_percent']}%")
+        st.pyplot(fig_now)
+
+    # --- BƯỚC 3: SINH 3 OPTIONS VỚI VÒNG LẶP SELF-CORRECTION ---
+    st.markdown("---")
+    if st.button("✨ Bước 3: Tối Ưu Bố Cục (Sinh 3 Options & Chạy Loop Kiểm Duyệt)", type="primary", use_container_width=True):
+        goals = [
+            ("Option 1: Tối đa sàn trống", "Đưa toàn bộ đồ lớn áp sát góc tường để giải phóng không gian sinh hoạt giữa phòng."),
+            ("Option 2: Ưu tiên học tập đón sáng", "Đặt bàn làm việc và ghế cạnh hoặc gần cửa sổ nhất để lấy sáng tự nhiên."),
+            ("Option 3: Không gian nghỉ ngơi yên tĩnh", "Đặt giường ở góc khuất xa cửa chính nhất, tránh gió lùa trực diện.")
+        ]
+        results = []
+        with st.spinner("Đang chạy vòng lặp AI Self-Correction cho cả 3 Options..."):
+            for g_name, g_desc in goals:
+                res = optimize_option_with_loop(st.session_state["current_items"], room_w, room_l, g_name, g_desc)
+                results.append(res)
+        st.session_state["options_results"] = results
+
+    # --- HIỂN THỊ KẾT QUẢ 3 OPTIONS ---
+    if st.session_state["options_results"]:
+        st.subheader("📊 Kết Quả Đề Xuất (Chọn 1 trong 3 Options)")
+        tabs = st.tabs([r["goal"] for r in st.session_state["options_results"]])
+
+        for tab, opt in zip(tabs, st.session_state["options_results"]):
+            with tab:
+                m = opt["metrics"]
+                # Trạng thái kiểm duyệt Loop
+                if opt["is_valid"]:
+                    st.success(f"✅ Đạt 100% Luật Không Gian (Sau {opt['attempts']} vòng lặp kiểm duyệt)")
+                else:
+                    st.warning(f"⚠️ Phòng khá chật, đã tối ưu qua {opt['attempts']} vòng lặp. Lưu ý còn lại: {'; '.join(opt['errors'])}")
+
+                # Bảng chỉ số Metrics phi thị giác
+                mc1, mc2, mc3, mc4 = st.columns(4)
+                mc1.metric("Tỷ lệ Chồng lấn (Overlap)", f"{m['overlap_ratio_percent']}%", delta="Mục tiêu: 0%")
+                mc2.metric("Vi phạm Vùng cửa", f"{m['door_violation_m2']} m²", delta="Mục tiêu: 0 m²")
+                mc3.metric("Tỷ lệ Lối đi", f"{m['walkway_ratio_percent']}%",
+                           delta=f"{m['walkway_width_m']}m (Min {m['min_required_walkway_m']}m)")
+                mc4.metric("Sàn trống / Lấp đầy", f"{m['free_floor_percent']}%", delta=f"Đồ chiếm {m['occupancy_percent']}%")
+
+                # So sánh 2D Trước & Sau
+                c_b, c_a = st.columns(2)
+                with c_b:
+                    st.pyplot(draw_2d_room(room_w, room_l, st.session_state["current_items"], "TRƯỚC KHI SẮP XẾP"))
+                with c_a:
+                    st.pyplot(draw_2d_room(room_w, room_l, opt["optimized_items"], f"SAU KHI SẮP XẾP ({opt['goal']})"))
+
+                # Các bước di dời & Đồ còn thiếu
+                c_step, c_miss = st.columns(2)
+                with c_step:
+                    st.markdown("**📋 Thứ tự di dời từng bước:**")
+                    for s in opt["moving_steps"]:
+                        st.info(f"👉 {s}")
+                    st.markdown(f"**💡 Đánh giá:** {opt['ergonomic_advice']}")
+                with c_miss:
+                    st.markdown("**⚠️ Vật dụng thiết yếu phòng còn thiếu:**")
+                    for miss in st.session_state["missing_essentials"]:
+                        st.warning(f"• {miss}")
