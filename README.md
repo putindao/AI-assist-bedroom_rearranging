@@ -62,7 +62,7 @@ This application was built as an academic project. AI-generated object recogniti
 ### 1. Clone the repository
 
 ```bash
-git clone <https://github.com/putindao/AI-assist-bedroom_rearranging>
+git clone https://github.com/putindao/AI-assist-bedroom_rearranging
 cd AI-assist-bedroom_rearranging
 ```
 
@@ -77,7 +77,7 @@ python -m pip install --upgrade pip
 pip install -r requirement.txt
 ```
 
-Command Promt:
+Command Prompt:
 
 ```cmd
 py -3.12 -m venv .venv
@@ -156,13 +156,13 @@ The supported object categories include beds, desks, wardrobes, chairs, nightsta
 
 ## Team Members
 
-| Sample Name | Sample Student ID | Responsibility |
+| Name | Student ID | Responsibility |
 |---|---:|---|
 | Trần Minh Thạch | 25127497 | VLM integration and image processing (`vlm_engine.py`) |
 | Đào Nhật Tân | 25127136 | Layout validation rules and metrics (`validator.py`) |
 | Lê Nguyễn Bảo Minh | 25127093 | 2D floor plan visualization (`visualizer.py`) |
 | Trần Khánh Đăng | 25127290 | Streamlit interface and integration (`app.py`) |
 
-**Sample instructor:** Vo Nhat Tan  
-**Sample institution:** University of Science, Vietnam National University Ho Chi Minh City  
-**Sample term:** Semester 1, Academic Year 2026–2027
+**Instructor:** Võ Nhật Tân
+**Institution:** University of Science, Vietnam National University Ho Chi Minh City  
+**Term:** Semester 1, Academic Year 2026–2027
