@@ -1,0 +1,17 @@
+venv/
+.venv/
+
+.git/
+.vscode
+.idea/
+
+__pycache__/
+*.pyc
+
+.env
+
+dist/
+build/
+
+*.log
+*.pptx
