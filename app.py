@@ -70,6 +70,48 @@ else:
     col_map_now, col_edit = st.columns([1, 1.2])
 
     with col_edit:
+                # --- CỤM ĐIỀU HƯỚNG TRỰC QUAN (DI CHUYỂN & XOAY 90 ĐỘ) ---
+        st.markdown("**🕹️ Di chuyển nhanh & Xoay đồ vật trên bản đồ 2D:**")
+        items_list = st.session_state["current_items"]
+        if items_list:
+            sel_idx = st.selectbox(
+                "Chọn đồ vật muốn chỉnh:",
+                range(len(items_list)),
+                format_func=lambda i: f"{items_list[i]['name']} (x={items_list[i]['x']}m, y={items_list[i]['y']}m, {items_list[i]['w']}x{items_list[i]['h']}m)"
+            )
+            step = 0.2  # Mỗi lần bấm dịch chuyển 0.2m
+            b1, b2, b3, b4, b5 = st.columns(5)
+
+            moved = False
+            target = items_list[sel_idx]
+
+            if b1.button("⬅️ Trái", use_container_width=True):
+                target["x"] = round(max(0.0, target["x"] - step), 2)
+                target["placement"] = "floating"
+                moved = True
+            if b2.button("➡️ Phải", use_container_width=True):
+                target["x"] = round(min(room_w - target["w"], target["x"] + step), 2)
+                target["placement"] = "floating"
+                moved = True
+            if b3.button("⬆️ Lên", use_container_width=True):
+                target["y"] = round(min(room_l - target["h"], target["y"] + step), 2)
+                target["placement"] = "floating"
+                moved = True
+            if b4.button("⬇️ Xuống", use_container_width=True):
+                target["y"] = round(max(0.0, target["y"] - step), 2)
+                target["placement"] = "floating"
+                moved = True
+            if b5.button("🔄 Xoay", use_container_width=True):
+                target["w"], target["h"] = target["h"], target["w"]
+                target["x"] = round(min(target["x"], max(0.0, room_w - target["w"])), 2)
+                target["y"] = round(min(target["y"], max(0.0, room_l - target["h"])), 2)
+                target["placement"] = "floating"
+                moved = True
+
+            if moved:
+                st.session_state["current_items"][sel_idx] = target
+                st.rerun()
+        st.markdown("---")
         st.markdown("**Chỉnh sửa trực tiếp danh sách đồ vật** *(Sửa số, xóa dòng hoặc thêm món mới)*:")
         df_items = pd.DataFrame(st.session_state["current_items"])
         edited_df = st.data_editor(
