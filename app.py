@@ -17,6 +17,95 @@ st.set_page_config(page_title="Smart Bedroom Assistant Final", page_icon="🏠",
 st.title("🏠 Smart Bedroom Assistant – Bản Final")
 st.caption("CSC10014 – Tư duy Tính toán | Multi-view VLM + Rule-based Loop + Interactive 2D")
 
+def interactive_layout_editor(items_list, room_w, room_l, key_prefix):
+    """
+    Hàm dùng chung: Render bộ điều hướng (⬅️➡️⬆️⬇️ + 🔄 Xoay), bảng st.data_editor và form thêm đồ.
+    Trả về: (danh_sach_moi, co_thay_doi_khong)
+    """
+    if not items_list:
+        return items_list, False
+
+    # 1. Cụm điều hướng trực quan
+    st.markdown("**🕹️ Di chuyển nhanh & Xoay đồ vật trên bản đồ 2D:**")
+    sel_idx = st.selectbox(
+        "Chọn đồ vật muốn chỉnh:",
+        range(len(items_list)),
+        format_func=lambda i: f"{items_list[i]['name']} (x={items_list[i]['x']}m, y={items_list[i]['y']}m, {items_list[i]['w']}x{items_list[i]['h']}m)",
+        key=f"{key_prefix}_sel"
+    )
+    step = 0.2
+    b1, b2, b3, b4, b5 = st.columns(5)
+    target = dict(items_list[sel_idx])
+    moved = False
+
+    if b1.button("⬅️ Trái", key=f"{key_prefix}_left", use_container_width=True):
+        target["x"] = round(max(0.0, target["x"] - step), 2)
+        target["placement"] = "floating"
+        moved = True
+    if b2.button("➡️ Phải", key=f"{key_prefix}_right", use_container_width=True):
+        target["x"] = round(min(room_w - target["w"], target["x"] + step), 2)
+        target["placement"] = "floating"
+        moved = True
+    if b3.button("⬆️ Lên", key=f"{key_prefix}_up", use_container_width=True):
+        target["y"] = round(min(room_l - target["h"], target["y"] + step), 2)
+        target["placement"] = "floating"
+        moved = True
+    if b4.button("⬇️ Xuống", key=f"{key_prefix}_down", use_container_width=True):
+        target["y"] = round(max(0.0, target["y"] - step), 2)
+        target["placement"] = "floating"
+        moved = True
+    if b5.button("🔄 Xoay", key=f"{key_prefix}_rot", use_container_width=True):
+        target["w"], target["h"] = target["h"], target["w"]
+        target["x"] = round(min(target["x"], max(0.0, room_w - target["w"])), 2)
+        target["y"] = round(min(target["y"], max(0.0, room_l - target["h"])), 2)
+        target["placement"] = "floating"
+        moved = True
+
+    if moved:
+        new_list = list(items_list)
+        new_list[sel_idx] = target
+        return new_list, True
+
+    # 2. Bảng st.data_editor sửa/xóa trực tiếp
+    st.markdown("**Chỉnh sửa chi tiết bảng tọa độ** *(Sửa số hoặc xóa dòng)*:")
+    df_items = pd.DataFrame(items_list)
+    edited_df = st.data_editor(
+        df_items,
+        num_rows="dynamic",
+        use_container_width=True,
+        key=f"{key_prefix}_editor",
+        column_config={
+            "category": st.column_config.SelectboxColumn("Loại", options=list(FURNITURE_COLORS.keys())),
+            "placement": st.column_config.SelectboxColumn("Vị trí", options=["left", "right", "back", "front", "floating"]),
+            "x": st.column_config.NumberColumn("X (m)", min_value=0.0, max_value=room_w, step=0.1),
+            "y": st.column_config.NumberColumn("Y (m)", min_value=0.0, max_value=room_l, step=0.1),
+            "w": st.column_config.NumberColumn("Rộng w (m)", min_value=0.2, max_value=room_w, step=0.1),
+            "h": st.column_config.NumberColumn("Dài h (m)", min_value=0.2, max_value=room_l, step=0.1),
+        }
+    )
+    if st.button("🔄 Cập Nhật Bảng Lên Bản Đồ 2D", key=f"{key_prefix}_apply"):
+        updated_list = edited_df.dropna(subset=["name"]).to_dict("records")
+        return clean_and_snap_items(updated_list, room_w, room_l), True
+
+    # 3. Form thêm nhanh hộp chữ nhật mới
+    with st.expander("➕ Thêm nhanh đồ vật mới (Hình hộp chữ nhật)"):
+        f_c1, f_c2 = st.columns(2)
+        new_name = f_c1.text_input("Tên đồ vật", "Tab đầu giường", key=f"{key_prefix}_n_name")
+        new_cat = f_c2.selectbox("Loại đồ", list(FURNITURE_COLORS.keys()), index=4, key=f"{key_prefix}_n_cat")
+        new_w = f_c1.number_input("Chiều rộng w (m)", 0.2, 3.0, 0.5, 0.1, key=f"{key_prefix}_n_w")
+        new_h = f_c2.number_input("Chiều dài h (m)", 0.2, 3.0, 0.5, 0.1, key=f"{key_prefix}_n_h")
+        new_x = f_c1.number_input("Tọa độ X (m)", 0.0, room_w, 0.0, 0.1, key=f"{key_prefix}_n_x")
+        new_y = f_c2.number_input("Tọa độ Y (m)", 0.0, room_l, 1.0, 0.1, key=f"{key_prefix}_n_y")
+        new_place = st.selectbox("Neo tường?", ["floating", "left", "right", "back", "front"], key=f"{key_prefix}_n_place")
+
+        if st.button("Thêm vào phòng", key=f"{key_prefix}_add_btn"):
+            new_obj = {"name": new_name, "category": new_cat, "placement": new_place,
+                       "x": new_x, "y": new_y, "w": new_w, "h": new_h}
+            new_list = list(items_list) + [new_obj]
+            return clean_and_snap_items(new_list, room_w, room_l), True
+
+    return items_list, False
+
 # Khởi tạo session_state để giữ dữ liệu khi người dùng chỉnh sửa trên 2D
 if "current_items" not in st.session_state:
     st.session_state["current_items"] = []
@@ -70,85 +159,11 @@ else:
     col_map_now, col_edit = st.columns([1, 1.2])
 
     with col_edit:
-                # --- CỤM ĐIỀU HƯỚNG TRỰC QUAN (DI CHUYỂN & XOAY 90 ĐỘ) ---
-        st.markdown("**🕹️ Di chuyển nhanh & Xoay đồ vật trên bản đồ 2D:**")
-        items_list = st.session_state["current_items"]
-        if items_list:
-            sel_idx = st.selectbox(
-                "Chọn đồ vật muốn chỉnh:",
-                range(len(items_list)),
-                format_func=lambda i: f"{items_list[i]['name']} (x={items_list[i]['x']}m, y={items_list[i]['y']}m, {items_list[i]['w']}x{items_list[i]['h']}m)"
-            )
-            step = 0.2  # Mỗi lần bấm dịch chuyển 0.2m
-            b1, b2, b3, b4, b5 = st.columns(5)
-
-            moved = False
-            target = items_list[sel_idx]
-
-            if b1.button("⬅️ Trái", use_container_width=True):
-                target["x"] = round(max(0.0, target["x"] - step), 2)
-                target["placement"] = "floating"
-                moved = True
-            if b2.button("➡️ Phải", use_container_width=True):
-                target["x"] = round(min(room_w - target["w"], target["x"] + step), 2)
-                target["placement"] = "floating"
-                moved = True
-            if b3.button("⬆️ Lên", use_container_width=True):
-                target["y"] = round(min(room_l - target["h"], target["y"] + step), 2)
-                target["placement"] = "floating"
-                moved = True
-            if b4.button("⬇️ Xuống", use_container_width=True):
-                target["y"] = round(max(0.0, target["y"] - step), 2)
-                target["placement"] = "floating"
-                moved = True
-            if b5.button("🔄 Xoay", use_container_width=True):
-                target["w"], target["h"] = target["h"], target["w"]
-                target["x"] = round(min(target["x"], max(0.0, room_w - target["w"])), 2)
-                target["y"] = round(min(target["y"], max(0.0, room_l - target["h"])), 2)
-                target["placement"] = "floating"
-                moved = True
-
-            if moved:
-                st.session_state["current_items"][sel_idx] = target
-                st.rerun()
-        st.markdown("---")
-        st.markdown("**Chỉnh sửa trực tiếp danh sách đồ vật** *(Sửa số, xóa dòng hoặc thêm món mới)*:")
-        df_items = pd.DataFrame(st.session_state["current_items"])
-        edited_df = st.data_editor(
-            df_items,
-            num_rows="dynamic",
-            use_container_width=True,
-            column_config={
-                "category": st.column_config.SelectboxColumn("Loại", options=list(FURNITURE_COLORS.keys())),
-                "placement": st.column_config.SelectboxColumn("Vị trí", options=["left", "right", "back", "front", "floating"]),
-                "x": st.column_config.NumberColumn("X (m)", min_value=0.0, max_value=room_w, step=0.1),
-                "y": st.column_config.NumberColumn("Y (m)", min_value=0.0, max_value=room_l, step=0.1),
-                "w": st.column_config.NumberColumn("Rộng w (m)", min_value=0.2, max_value=room_w, step=0.1),
-                "h": st.column_config.NumberColumn("Dài h (m)", min_value=0.2, max_value=room_l, step=0.1),
-            }
-        )
-        if st.button("🔄 Cập Nhật Thay Đổi Lên Bản Đồ 2D"):
-            updated_list = edited_df.dropna(subset=["name"]).to_dict("records")
-            st.session_state["current_items"] = clean_and_snap_items(updated_list, room_w, room_l)
+        new_cur, cur_changed = interactive_layout_editor(st.session_state["current_items"], room_w, room_l, "before")
+        if cur_changed:
+            st.session_state["current_items"] = new_cur
             st.rerun()
 
-        # Form thêm nhanh hộp chữ nhật mới
-        with st.expander("➕ Thêm nhanh đồ vật mới (Hình hộp chữ nhật)"):
-            f_c1, f_c2 = st.columns(2)
-            new_name = f_c1.text_input("Tên đồ vật", "Tab đầu giường")
-            new_cat = f_c2.selectbox("Loại đồ", list(FURNITURE_COLORS.keys()), index=4)
-            new_w = f_c1.number_input("Chiều rộng w (m)", 0.2, 3.0, 0.5, 0.1)
-            new_h = f_c2.number_input("Chiều dài h (m)", 0.2, 3.0, 0.5, 0.1)
-            new_x = f_c1.number_input("Tọa độ X (m)", 0.0, room_w, 0.0, 0.1)
-            new_y = f_c2.number_input("Tọa độ Y (m)", 0.0, room_l, 1.0, 0.1)
-            new_place = st.selectbox("Neo tường?", ["floating", "left", "right", "back", "front"])
-
-            if st.button("Thêm vào phòng"):
-                new_obj = {"name": new_name, "category": new_cat, "placement": new_place,
-                           "x": new_x, "y": new_y, "w": new_w, "h": new_h}
-                st.session_state["current_items"].append(new_obj)
-                st.session_state["current_items"] = clean_and_snap_items(st.session_state["current_items"], room_w, room_l)
-                st.rerun()
 
     with col_map_now:
         _, err_now, met_now = evaluate_layout_rules(st.session_state["current_items"], room_w, room_l)
@@ -176,7 +191,7 @@ else:
         st.subheader("📊 Kết Quả Đề Xuất (Chọn 1 trong 3 Options)")
         tabs = st.tabs([r["goal"] for r in st.session_state["options_results"]])
 
-        for tab, opt in zip(tabs, st.session_state["options_results"]):
+        for opt_idx, (tab, opt) in enumerate(zip(tabs, st.session_state["options_results"])):
             with tab:
                 m = opt["metrics"]
                 # Trạng thái kiểm duyệt Loop
@@ -199,6 +214,19 @@ else:
                     st.pyplot(draw_2d_room(room_w, room_l, st.session_state["current_items"], "TRƯỚC KHI SẮP XẾP"))
                 with c_a:
                     st.pyplot(draw_2d_room(room_w, room_l, opt["optimized_items"], f"SAU KHI SẮP XẾP ({opt['goal']})"))
+
+                # Cho phép người dùng chỉnh sửa trực tiếp trên chính Option đầu ra này!
+                with st.expander(f"🛠️ Tinh chỉnh thủ công {opt['goal']} trên bản đồ 2D", expanded=False):
+                    new_opt_items, opt_changed = interactive_layout_editor(
+                        opt["optimized_items"], room_w, room_l, f"opt_{opt_idx}"
+                    )
+                    if opt_changed:
+                        is_valid, errors, metrics = evaluate_layout_rules(new_opt_items, room_w, room_l)
+                        st.session_state["options_results"][opt_idx]["optimized_items"] = new_opt_items
+                        st.session_state["options_results"][opt_idx]["is_valid"] = is_valid
+                        st.session_state["options_results"][opt_idx]["errors"] = errors
+                        st.session_state["options_results"][opt_idx]["metrics"] = metrics
+                        st.rerun()
 
                 # Các bước di dời & Đồ còn thiếu
                 c_step, c_miss = st.columns(2)
