@@ -1,241 +1,207 @@
-"""
-Module: app.py (Phụ trách: Thành viên D)
-Chức năng: Giao diện Streamlit hoàn chỉnh với:
-- Tải 1-4 ảnh đa góc chụp + gắn nhãn góc nhìn.
-- Chỉnh sửa trực tiếp trên bản đồ 2D (Thêm hộp chữ nhật mới, Sửa/Xóa bằng st.data_editor).
-- Sinh và hiển thị 3 Options bố cục bằng st.tabs + Bảng Metrics định lượng.
-"""
-
-import base64
-import pandas as pd
 import streamlit as st
-from validator import clean_and_snap_items, evaluate_layout_rules
-from visualizer import draw_2d_room, FURNITURE_COLORS
-from vlm_engine import extract_room_from_images, optimize_option_with_loop
+from PIL import Image
+from interactive_studio import render_interactive_studio
+from visualizer import render_animated_moving_guide
+from viewer_3d import render_3d_room_viewer
+from vlm_engine import (
+    get_gemini_client,
+    extract_layout_from_images,
+    generate_three_options,
+    estimate_3d_heights,
+    generate_final_2d_render,
+)
 
-st.set_page_config(page_title="Smart Bedroom Assistant Final", page_icon="🏠", layout="wide")
-st.title("🏠 Smart Bedroom Assistant – Bản Final")
-st.caption("CSC10014 – Tư duy Tính toán | Multi-view VLM + Rule-based Loop + Interactive 2D")
+st.set_page_config(page_title="Smart Bedroom Assistant - Web Studio", layout="wide")
+st.title("🏠 Smart Bedroom Assistant – Interactive Web Studio")
 
-def interactive_layout_editor(items_list, room_w, room_l, key_prefix):
-    """
-    Hàm dùng chung: Render bộ điều hướng (⬅️➡️⬆️⬇️ + 🔄 Xoay), bảng st.data_editor và form thêm đồ.
-    Trả về: (danh_sach_moi, co_thay_doi_khong)
-    """
-    if not items_list:
-        return items_list, False
+# Khởi tạo Session State
+if "scan_version" not in st.session_state:
+    st.session_state["scan_version"] = 0
 
-    # 1. Cụm điều hướng trực quan
-    st.markdown("**🕹️ Di chuyển nhanh & Xoay đồ vật trên bản đồ 2D:**")
-    sel_idx = st.selectbox(
-        "Chọn đồ vật muốn chỉnh:",
-        range(len(items_list)),
-        format_func=lambda i: f"{items_list[i]['name']} (x={items_list[i]['x']}m, y={items_list[i]['y']}m, {items_list[i]['w']}x{items_list[i]['h']}m)",
-        key=f"{key_prefix}_sel"
-    )
-    step = 0.2
-    b1, b2, b3, b4, b5 = st.columns(5)
-    target = dict(items_list[sel_idx])
-    moved = False
+if "workspace_options" not in st.session_state:
+    base_objs = [
+        {"name": "Giường ngủ", "category": "bed", "x": 1.2, "y": 2.0, "w": 1.6, "d": 2.0, "h": 0.55, "elevation": 0.0},
+        {"name": "Cửa sổ", "category": "window", "x": 1.5, "y": 3.8, "w": 1.0, "d": 0.2, "h": 1.3, "elevation": 0.9},
+        {"name": "Bàn làm việc", "category": "desk", "x": 0.2, "y": 0.0, "w": 1.2, "d": 0.6, "h": 0.75, "elevation": 0.0},
+        {"name": "Ghế", "category": "chair", "x": 0.0, "y": 1.5, "w": 0.5, "d": 0.5, "h": 0.85, "elevation": 0.0},
+        {"name": "Tab đầu giường", "category": "nightstand", "x": 0.0, "y": 2.5, "w": 0.4, "d": 0.4, "h": 0.5, "elevation": 0.0},
+        {"name": "Kệ giày", "category": "shoerack", "x": 3.6, "y": 2.5, "w": 0.4, "d": 1.5, "h": 0.9, "elevation": 0.0},
+        {"name": "Bàn tròn", "category": "other", "x": 1.8, "y": 1.5, "w": 0.6, "d": 0.6, "h": 0.45, "elevation": 0.0},
+        {"name": "Máy lọc không khí", "category": "other", "x": 1.2, "y": 0.5, "w": 0.4, "d": 0.4, "h": 0.55, "elevation": 0.0},
+    ]
+    st.session_state["workspace_options"] = {
+        "current": {"label": "📍 Hiện trạng gốc", "objects": [dict(o) for o in base_objs]},
+        "option_1": {
+            "label": "✨ Option 1: Tối đa sàn trống",
+            "objects": [
+                {"name": "Giường ngủ", "category": "bed", "x": 0.4, "y": 2.0, "w": 1.6, "d": 2.0, "h": 0.55, "elevation": 0.0},
+                {"name": "Cửa sổ", "category": "window", "x": 1.5, "y": 3.8, "w": 1.0, "d": 0.2, "h": 1.3, "elevation": 0.9},
+                {"name": "Bàn làm việc", "category": "desk", "x": 0.0, "y": 0.0, "w": 1.2, "d": 0.6, "h": 0.75, "elevation": 0.0},
+                {"name": "Ghế", "category": "chair", "x": 0.0, "y": 0.6, "w": 0.5, "d": 0.5, "h": 0.85, "elevation": 0.0},
+                {"name": "Tab đầu giường", "category": "nightstand", "x": 0.0, "y": 2.0, "w": 0.4, "d": 0.4, "h": 0.5, "elevation": 0.0},
+                {"name": "Kệ giày", "category": "shoerack", "x": 3.6, "y": 0.0, "w": 0.4, "d": 1.5, "h": 0.9, "elevation": 0.0},
+                {"name": "Bàn tròn", "category": "other", "x": 2.8, "y": 2.8, "w": 0.6, "d": 0.6, "h": 0.45, "elevation": 0.0},
+                {"name": "Máy lọc không khí", "category": "other", "x": 3.2, "y": 0.0, "w": 0.4, "d": 0.4, "h": 0.55, "elevation": 0.0},
+            ],
+        },
+        "option_2": {"label": "☀️ Option 2: Đón sáng học tập", "objects": [dict(o) for o in base_objs]},
+        "option_3": {"label": "🌿 Option 3: Nghỉ ngơi yên tĩnh", "objects": [dict(o) for o in base_objs]},
+    }
 
-    if b1.button("⬅️ Trái", key=f"{key_prefix}_left", use_container_width=True):
-        target["x"] = round(max(0.0, target["x"] - step), 2)
-        target["placement"] = "floating"
-        moved = True
-    if b2.button("➡️ Phải", key=f"{key_prefix}_right", use_container_width=True):
-        target["x"] = round(min(room_w - target["w"], target["x"] + step), 2)
-        target["placement"] = "floating"
-        moved = True
-    if b3.button("⬆️ Lên", key=f"{key_prefix}_up", use_container_width=True):
-        target["y"] = round(min(room_l - target["h"], target["y"] + step), 2)
-        target["placement"] = "floating"
-        moved = True
-    if b4.button("⬇️ Xuống", key=f"{key_prefix}_down", use_container_width=True):
-        target["y"] = round(max(0.0, target["y"] - step), 2)
-        target["placement"] = "floating"
-        moved = True
-    if b5.button("🔄 Xoay", key=f"{key_prefix}_rot", use_container_width=True):
-        target["w"], target["h"] = target["h"], target["w"]
-        target["x"] = round(min(target["x"], max(0.0, room_w - target["w"])), 2)
-        target["y"] = round(min(target["y"], max(0.0, room_l - target["h"])), 2)
-        target["placement"] = "floating"
-        moved = True
-
-    if moved:
-        new_list = list(items_list)
-        new_list[sel_idx] = target
-        return new_list, True
-
-    # 2. Bảng st.data_editor sửa/xóa trực tiếp
-    st.markdown("**Chỉnh sửa chi tiết bảng tọa độ** *(Sửa số hoặc xóa dòng)*:")
-    df_items = pd.DataFrame(items_list)
-    edited_df = st.data_editor(
-        df_items,
-        num_rows="dynamic",
-        use_container_width=True,
-        key=f"{key_prefix}_editor",
-        column_config={
-            "category": st.column_config.SelectboxColumn("Loại", options=list(FURNITURE_COLORS.keys())),
-            "placement": st.column_config.SelectboxColumn("Vị trí", options=["left", "right", "back", "front", "floating"]),
-            "x": st.column_config.NumberColumn("X (m)", min_value=0.0, max_value=room_w, step=0.1),
-            "y": st.column_config.NumberColumn("Y (m)", min_value=0.0, max_value=room_l, step=0.1),
-            "w": st.column_config.NumberColumn("Rộng w (m)", min_value=0.2, max_value=room_w, step=0.1),
-            "h": st.column_config.NumberColumn("Dài h (m)", min_value=0.2, max_value=room_l, step=0.1),
-        }
-    )
-    if st.button("🔄 Cập Nhật Bảng Lên Bản Đồ 2D", key=f"{key_prefix}_apply"):
-        updated_list = edited_df.dropna(subset=["name"]).to_dict("records")
-        return clean_and_snap_items(updated_list, room_w, room_l), True
-
-    # 3. Form thêm nhanh hộp chữ nhật mới
-    with st.expander("➕ Thêm nhanh đồ vật mới (Hình hộp chữ nhật)"):
-        f_c1, f_c2 = st.columns(2)
-        new_name = f_c1.text_input("Tên đồ vật", "Tab đầu giường", key=f"{key_prefix}_n_name")
-        new_cat = f_c2.selectbox("Loại đồ", list(FURNITURE_COLORS.keys()), index=4, key=f"{key_prefix}_n_cat")
-        new_w = f_c1.number_input("Chiều rộng w (m)", 0.2, 3.0, 0.5, 0.1, key=f"{key_prefix}_n_w")
-        new_h = f_c2.number_input("Chiều dài h (m)", 0.2, 3.0, 0.5, 0.1, key=f"{key_prefix}_n_h")
-        new_x = f_c1.number_input("Tọa độ X (m)", 0.0, room_w, 0.0, 0.1, key=f"{key_prefix}_n_x")
-        new_y = f_c2.number_input("Tọa độ Y (m)", 0.0, room_l, 1.0, 0.1, key=f"{key_prefix}_n_y")
-        new_place = st.selectbox("Neo tường?", ["floating", "left", "right", "back", "front"], key=f"{key_prefix}_n_place")
-
-        if st.button("Thêm vào phòng", key=f"{key_prefix}_add_btn"):
-            new_obj = {"name": new_name, "category": new_cat, "placement": new_place,
-                       "x": new_x, "y": new_y, "w": new_w, "h": new_h}
-            new_list = list(items_list) + [new_obj]
-            return clean_and_snap_items(new_list, room_w, room_l), True
-
-    return items_list, False
-
-# Khởi tạo session_state để giữ dữ liệu khi người dùng chỉnh sửa trên 2D
-if "current_items" not in st.session_state:
-    st.session_state["current_items"] = []
-if "missing_essentials" not in st.session_state:
-    st.session_state["missing_essentials"] = []
-if "options_results" not in st.session_state:
-    st.session_state["options_results"] = []
-
-# --- SIDEBAR: NHẬP ĐẦU VÀO ĐA GÓC ẢNH & KÍCH THƯỚC ---
+# --- SIDEBAR: BƯỚC 1 ---
 with st.sidebar:
-    st.header("📷 1. Đầu Vào Đa Góc Chụp")
-    uploaded_files = st.file_uploader(
-        "Tải lên 1–4 ảnh các góc khác nhau của phòng",
-        type=["jpg", "jpeg", "png"],
-        accept_multiple_files=True
+    st.header("🔑 Cấu Hình Qwen API")
+    manual_qwen_key = st.text_input(
+        "QWEN_API_KEY (tự động đọc từ .env nếu để trống)",
+        type="password",
+        placeholder="sk-...",
     )
 
-    angle_labels = []
+    st.header("📸 Bước 1: Quét Ảnh & Kích Thước")
+    uploaded_files = st.file_uploader(
+        "Tải lên ảnh các góc phòng (3D)", type=["jpg", "jpeg", "png"], accept_multiple_files=True
+    )
+    uploaded_views = []
     if uploaded_files:
-        angle_choices = ["Góc cửa chính nhìn vào", "Góc đối diện nhìn ra cửa", "Góc cửa sổ", "Góc khác"]
         for idx, f in enumerate(uploaded_files):
-            st.image(f, width=220)
-            lbl = st.selectbox(f"Góc chụp Ảnh {idx+1}", angle_choices, key=f"angle_{idx}")
-            angle_labels.append(lbl)
+            img = Image.open(f)
+            st.image(img, use_container_width=True)
+            angle = st.selectbox(
+                f"Góc chụp Ảnh {idx + 1}",
+                ["Góc cửa chính nhìn vào", "Góc cửa sổ nhìn ra", "Góc giường ngủ", "Góc bàn làm việc"],
+                key=f"angle_{idx}",
+            )
+            uploaded_views.append({"image": img, "angle": angle})
 
-    st.markdown("---")
-    st.header("📐 2. Kích Thước Phòng (m)")
-    room_w = st.number_input("Chiều rộng (X)", 2.0, 10.0, 3.5, 0.5)
-    room_l = st.number_input("Chiều dài (Y)", 2.0, 10.0, 5.0, 0.5)
+    room_w = st.number_input("Chiều rộng phòng X (m)", min_value=2.0, max_value=15.0, value=4.0, step=0.1)
+    room_d = st.number_input("Chiều dài phòng Y (m)", min_value=2.0, max_value=15.0, value=4.0, step=0.1)
 
-    if uploaded_files and st.button("🔍 Bước 1: Quét Ảnh & Dựng Hiện Trạng 2D", type="primary", use_container_width=True):
-        with st.spinner("VLM đang hợp nhất không gian từ các góc ảnh..."):
-            try:
-                imgs_payload = [
-                    {"b64": base64.b64encode(f.getvalue()).decode("utf-8"), "label": lbl}
-                    for f, lbl in zip(uploaded_files, angle_labels)
-                ]
-                res = extract_room_from_images(imgs_payload, room_w, room_l)
-                st.session_state["current_items"] = res["current_items"]
-                st.session_state["missing_essentials"] = res["missing_essentials"]
-                st.session_state["options_results"] = []  # Reset kết quả cũ
-                st.success(f"Đã nhận diện {len(res['current_items'])} đối tượng trong phòng!")
-            except Exception as e:
-                st.error(f"Lỗi trích xuất: {e}")
+    if st.button("🚀 Bước 1: Quét Ảnh & Dựng Hiện Trạng 2D", type="primary", use_container_width=True):
+        if not uploaded_views:
+            st.warning("Vui lòng tải lên ít nhất 1 ảnh phòng trước khi quét!")
+        else:
+            with st.spinner("Qwen-27B đang phân tích ảnh phòng, ước lượng kích thước 3D và tạo 3 phương án..."):
+                client = get_gemini_client(manual_qwen_key)
+                scanned_objects = extract_layout_from_images(client, uploaded_views, room_w, room_d)
+                new_options = generate_three_options(client, scanned_objects, room_w, room_d)
 
-# --- MÀN HÌNH CHÍNH ---
-if not st.session_state["current_items"]:
-    st.info("👈 Hãy tải 1–4 ảnh chụp các góc phòng ở thanh bên trái và bấm **Quét Ảnh & Dựng Hiện Trạng 2D**.")
-else:
-    st.subheader("🛠️ Bước 2: Kiểm Tra & Chỉnh Sửa Bản Đồ Hiện Trạng 2D")
-    col_map_now, col_edit = st.columns([1, 1.2])
+                st.session_state["workspace_options"] = new_options
+                st.session_state["active_option_key"] = "current"
+                st.session_state["final_confirmed_layout"] = new_options["current"]
+                st.session_state["scan_version"] += 1
+                st.success("✅ Đã quét xong phòng từ ảnh của bạn!")
+                st.rerun()
 
-    with col_edit:
-        new_cur, cur_changed = interactive_layout_editor(st.session_state["current_items"], room_w, room_l, "before")
-        if cur_changed:
-            st.session_state["current_items"] = new_cur
-            st.rerun()
+# --- MAIN WORKFLOW TABS ---
+tab_step2, tab_step3, tab_step4 = st.tabs([
+    "🛠️ Bước 2: Studio Thiết Kế & Tùy Chỉnh",
+    "🧊 Bước 3: Mặt Bằng 2D & Mô Hình Khối 3D",
+    "🚚 Bước 4: Hướng Dẫn Di Chuyển (Animation)",
+])
 
+with tab_step2:
+    st.caption(
+        "Kéo thả trực tiếp đồ vật, kéo góc để đổi kích thước, bấm vào đồ vật để xem chi tiết, hoặc chuyển đổi giữa các Options mà không mất thay đổi."
+    )
+    studio_event = render_interactive_studio(
+        room_w=room_w,
+        room_d=room_d,
+        options_data=st.session_state["workspace_options"],
+        active_key=st.session_state.get("active_option_key", "current"),
+        scan_version=st.session_state["scan_version"],
+    )
+    if isinstance(studio_event, dict):
+        st.session_state["workspace_options"] = studio_event["allOptions"]
+        st.session_state["active_option_key"] = studio_event["activeKey"]
+        st.session_state["final_confirmed_layout"] = studio_event["selectedLayout"]
+        if studio_event.get("confirmed"):
+            st.success(
+                f"Đã chốt phương án: **{studio_event['selectedLayout']['label']}**! Hãy chuyển sang **Bước 3** để dựng mô hình 3D."
+            )
 
-    with col_map_now:
-        _, err_now, met_now = evaluate_layout_rules(st.session_state["current_items"], room_w, room_l)
-        fig_now = draw_2d_room(room_w, room_l, st.session_state["current_items"], "MẶT BẰNG HIỆN TẠI",
-                               f"Overlap: {met_now['overlap_ratio_percent']}% | Lối đi: {met_now['walkway_ratio_percent']}%")
-        st.pyplot(fig_now)
+with tab_step3:
+    confirmed_layout = st.session_state.get(
+        "final_confirmed_layout",
+        st.session_state["workspace_options"]["option_1"],
+    )
+    st.subheader(f"Kết quả 2D & Mô hình khối 3D cho: {confirmed_layout['label']}")
 
-    # --- BƯỚC 3: SINH 3 OPTIONS VỚI VÒNG LẶP SELF-CORRECTION ---
-    st.markdown("---")
-    if st.button("✨ Bước 3: Tối Ưu Bố Cục (Sinh 3 Options & Chạy Loop Kiểm Duyệt)", type="primary", use_container_width=True):
-        goals = [
-            ("Option 1: Tối đa sàn trống", "Đưa toàn bộ đồ lớn áp sát góc tường để giải phóng không gian sinh hoạt giữa phòng."),
-            ("Option 2: Ưu tiên học tập đón sáng", "Đặt bàn làm việc và ghế cạnh hoặc gần cửa sổ nhất để lấy sáng tự nhiên."),
-            ("Option 3: Không gian nghỉ ngơi yên tĩnh", "Đặt giường ở góc khuất xa cửa chính nhất, tránh gió lùa trực diện.")
-        ]
-        results = []
-        with st.spinner("Đang chạy vòng lặp AI Self-Correction cho cả 3 Options..."):
-            for g_name, g_desc in goals:
-                res = optimize_option_with_loop(st.session_state["current_items"], room_w, room_l, g_name, g_desc)
-                results.append(res)
-        st.session_state["options_results"] = results
+    if st.button("🧊 Tính Chiều Cao AI & Dựng Mô Hình 3D", type="primary"):
+        with st.spinner("Qwen-27B đang suy luận chiều cao 3D cho từng đồ vật (kể cả đồ mới thêm) và dựng cảnh 3D..."):
+            client = get_gemini_client(manual_qwen_key)
+            # AI tự suy luận chiều cao h và độ cao treo elevation dựa trên tên + loại đồ vật
+            objects_with_3d = estimate_3d_heights(client, confirmed_layout["objects"])
+            confirmed_layout["objects"] = objects_with_3d
+            st.session_state["final_confirmed_layout"] = confirmed_layout
 
-    # --- HIỂN THỊ KẾT QUẢ 3 OPTIONS ---
-    if st.session_state["options_results"]:
-        st.subheader("📊 Kết Quả Đề Xuất (Chọn 1 trong 3 Options)")
-        tabs = st.tabs([r["goal"] for r in st.session_state["options_results"]])
+            img_2d = generate_final_2d_render(client, room_w, room_d, objects_with_3d)
+            st.session_state["rendered_2d"] = img_2d
+            st.session_state["ready_3d_objects"] = objects_with_3d
 
-        for opt_idx, (tab, opt) in enumerate(zip(tabs, st.session_state["options_results"])):
-            with tab:
-                m = opt["metrics"]
-                # Trạng thái kiểm duyệt Loop
-                if opt["is_valid"]:
-                    st.success(f"✅ Đạt 100% Luật Không Gian (Sau {opt['attempts']} vòng lặp kiểm duyệt)")
-                else:
-                    st.warning(f"⚠️ Phòng khá chật, đã tối ưu qua {opt['attempts']} vòng lặp. Lưu ý còn lại: {'; '.join(opt['errors'])}")
+    objs_3d = st.session_state.get("ready_3d_objects", confirmed_layout["objects"])
 
-                # Bảng chỉ số Metrics phi thị giác
-                mc1, mc2, mc3, mc4 = st.columns(4)
-                mc1.metric("Tỷ lệ Chồng lấn (Overlap)", f"{m['overlap_ratio_percent']}%", delta="Mục tiêu: 0%")
-                mc2.metric("Vi phạm Vùng cửa", f"{m['door_violation_m2']} m²", delta="Mục tiêu: 0 m²")
-                mc3.metric("Tỷ lệ Lối đi", f"{m['walkway_ratio_percent']}%",
-                           delta=f"{m['walkway_width_m']}m (Min {m['min_required_walkway_m']}m)")
-                mc4.metric("Sàn trống / Lấp đầy", f"{m['free_floor_percent']}%", delta=f"Đồ chiếm {m['occupancy_percent']}%")
+    # 1. Hiển thị Mặt bằng 2D & Bảng kích thước 3D AI đã suy luận
+    col_2d, col_spec = st.columns([1, 1])
+    with col_2d:
+        st.markdown("#### 1. Mặt bằng 2D hoàn thiện")
+        if "rendered_2d" in st.session_state:
+            st.image(st.session_state["rendered_2d"], use_container_width=True)
+        else:
+            st.image(generate_final_2d_render("", room_w, room_d, objs_3d), use_container_width=True)
 
-                # So sánh 2D Trước & Sau
-                c_b, c_a = st.columns(2)
-                with c_b:
-                    st.pyplot(draw_2d_room(room_w, room_l, st.session_state["current_items"], "TRƯỚC KHI SẮP XẾP"))
-                with c_a:
-                    st.pyplot(draw_2d_room(room_w, room_l, opt["optimized_items"], f"SAU KHI SẮP XẾP ({opt['goal']})"))
+    with col_spec:
+        st.markdown("#### 2. Kích thước 3D (Rộng × Sâu × Cao)")
+        st.dataframe(
+            [
+                {
+                    "Đồ vật": o["name"],
+                    "Loại": o.get("category", "other"),
+                    "Rộng W (m)": o["w"],
+                    "Sâu D (m)": o["d"],
+                    "Cao H (m) [AI]": o.get("h", 0.6),
+                    "Cách sàn (m)": o.get("elevation", 0.0),
+                }
+                for o in objs_3d
+            ],
+            use_container_width=True,
+            hide_index=True,
+        )
 
-                # Cho phép người dùng chỉnh sửa trực tiếp trên chính Option đầu ra này!
-                with st.expander(f"🛠️ Tinh chỉnh thủ công {opt['goal']} trên bản đồ 2D", expanded=False):
-                    new_opt_items, opt_changed = interactive_layout_editor(
-                        opt["optimized_items"], room_w, room_l, f"opt_{opt_idx}"
-                    )
-                    if opt_changed:
-                        is_valid, errors, metrics = evaluate_layout_rules(new_opt_items, room_w, room_l)
-                        st.session_state["options_results"][opt_idx]["optimized_items"] = new_opt_items
-                        st.session_state["options_results"][opt_idx]["is_valid"] = is_valid
-                        st.session_state["options_results"][opt_idx]["errors"] = errors
-                        st.session_state["options_results"][opt_idx]["metrics"] = metrics
-                        st.rerun()
+    # 2. Đối chiếu Trước (Ảnh chụp gốc) & Sau (Mô hình khối 3D tương tác) theo từng góc chụp
+    st.markdown("#### 3. Đối chiếu Ảnh Gốc & Mô Hình Khối 3D Theo Góc Chụp")
+    if uploaded_views:
+        for view in uploaded_views:
+            st.markdown(f"**Góc chụp: {view['angle']}**")
+            c_before, c_after = st.columns([1, 1.3])
+            with c_before:
+                st.image(view["image"], caption="Trước khi sắp xếp (Ảnh thực tế)", use_container_width=True)
+            with c_after:
+                render_3d_room_viewer(
+                    room_w=room_w,
+                    room_d=room_d,
+                    layout_objects=objs_3d,
+                    camera_angle=view["angle"],
+                    height_px=420,
+                )
+    else:
+        st.info("Bạn chưa tải ảnh ở Bước 1. Dưới đây là mô hình khối 3D tổng quan (có thể kéo chuột xoay 360°):")
+        render_3d_room_viewer(
+            room_w=room_w,
+            room_d=room_d,
+            layout_objects=objs_3d,
+            camera_angle="Góc cửa chính nhìn vào",
+            height_px=480,
+        )
 
-                # Các bước di dời & Đồ còn thiếu
-                c_step, c_miss = st.columns(2)
-                with c_step:
-                    st.markdown("**📋 Thứ tự di dời từng bước:**")
-                    for s in opt["moving_steps"]:
-                        st.info(f"👉 {s}")
-                    st.markdown(f"**💡 Đánh giá:** {opt['ergonomic_advice']}")
-                with c_miss:
-                    st.markdown("**⚠️ Vật dụng thiết yếu phòng còn thiếu:**")
-                    for miss in st.session_state["missing_essentials"]:
-                        st.warning(f"• {miss}")
+with tab_step4:
+    confirmed_layout = st.session_state.get(
+        "final_confirmed_layout",
+        st.session_state["workspace_options"]["option_1"],
+    )
+    initial_objs = st.session_state["workspace_options"]["current"]["objects"]
+    render_animated_moving_guide(
+        room_w=room_w,
+        room_d=room_d,
+        initial_objects=initial_objs,
+        final_objects=confirmed_layout["objects"],
+    )
